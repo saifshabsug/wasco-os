@@ -37,41 +37,56 @@ echo ============================================================
 echo.
 pause
 
-rem ─── Step 1/7: check winget ───────────────────────────────
+rem ─── Step 1/7: check winget availability (not required) ──
 echo.
-echo [Step 1/7] Checking winget (Windows package manager)...
+echo [Step 1/7] Checking Windows package manager...
 where winget >nul 2>&1
 if errorlevel 1 (
-  echo.
-  echo [X] winget is not available on this system.
-  echo.
-  echo   You are likely on an older Windows. Please:
-  echo   1. Update Windows to the latest version, OR
-  echo   2. Install "App Installer" from the Microsoft Store
-  echo      https://apps.microsoft.com/detail/9NBLGGH4NNS1
-  echo.
-  pause
-  exit /b 1
+  set "HAS_WINGET=0"
+  echo [!] winget not available - will use direct downloads as fallback.
+) else (
+  set "HAS_WINGET=1"
+  echo [OK] winget is available.
 )
-echo [OK] winget is available.
 
 rem ─── Step 2/7: install Node.js LTS ────────────────────────
 echo.
 echo [Step 2/7] Ensuring Node.js LTS is installed...
 where node >nul 2>&1
 if errorlevel 1 (
-  echo     Not found. Installing via winget ^(this may take 2-3 minutes^)...
-  winget install --id OpenJS.NodeJS.LTS --silent --accept-source-agreements --accept-package-agreements --scope user
+  if "!HAS_WINGET!"=="1" (
+    echo     Not found. Installing via winget ^(2-3 minutes^)...
+    winget install --id OpenJS.NodeJS.LTS --silent --accept-source-agreements --accept-package-agreements --scope user
+    if errorlevel 1 (
+      echo     User-scope failed; trying machine-scope...
+      winget install --id OpenJS.NodeJS.LTS --silent --accept-source-agreements --accept-package-agreements
+    )
+  )
+  rem Fallback: direct download if winget missing or if it failed
+  where node >nul 2>&1
   if errorlevel 1 (
-    echo     User-scope install failed; trying machine-scope ^(may prompt for admin^)...
-    winget install --id OpenJS.NodeJS.LTS --silent --accept-source-agreements --accept-package-agreements
+    echo     Downloading Node.js LTS installer directly ^(~30 MB^)...
+    powershell -NoProfile -Command "Invoke-WebRequest -Uri 'https://nodejs.org/dist/v20.18.0/node-v20.18.0-x64.msi' -OutFile '%TEMP%\wasco-node.msi' -UseBasicParsing"
+    if errorlevel 1 (
+      echo [X] Could not download Node.js. Check your internet connection.
+      pause
+      exit /b 1
+    )
+    echo     Running Node.js installer silently...
+    msiexec /i "%TEMP%\wasco-node.msi" /quiet /norestart
+    if errorlevel 1 (
+      echo [X] Node.js installer failed. You may need to run as Administrator.
+      pause
+      exit /b 1
+    )
+    del /f /q "%TEMP%\wasco-node.msi" >nul 2>&1
   )
 ) else (
   echo [OK] Node.js is already installed.
 )
 
 rem Refresh PATH for this session to find the newly installed tools
-set "PATH=%PATH%;%LOCALAPPDATA%\Programs\nodejs;C:\Program Files\nodejs;%LOCALAPPDATA%\Programs\Git\cmd;C:\Program Files\Git\cmd"
+set "PATH=%PATH%;%LOCALAPPDATA%\Programs\nodejs;C:\Program Files\nodejs;%LOCALAPPDATA%\Programs\Git\cmd;C:\Program Files\Git\cmd;C:\Program Files\Git\bin"
 
 rem Verify Node now works
 where node >nul 2>&1
@@ -90,11 +105,32 @@ echo.
 echo [Step 3/7] Ensuring Git is installed...
 where git >nul 2>&1
 if errorlevel 1 (
-  echo     Not found. Installing via winget...
-  winget install --id Git.Git --silent --accept-source-agreements --accept-package-agreements --scope user
+  if "!HAS_WINGET!"=="1" (
+    echo     Not found. Installing via winget...
+    winget install --id Git.Git --silent --accept-source-agreements --accept-package-agreements --scope user
+    if errorlevel 1 (
+      echo     User-scope failed; trying machine-scope...
+      winget install --id Git.Git --silent --accept-source-agreements --accept-package-agreements
+    )
+  )
+  rem Fallback: direct download if winget missing or failed
+  where git >nul 2>&1
   if errorlevel 1 (
-    echo     User-scope install failed; trying machine-scope ^(may prompt for admin^)...
-    winget install --id Git.Git --silent --accept-source-agreements --accept-package-agreements
+    echo     Downloading Git for Windows directly ^(~50 MB^)...
+    powershell -NoProfile -Command "Invoke-WebRequest -Uri 'https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/Git-2.47.1-64-bit.exe' -OutFile '%TEMP%\wasco-git.exe' -UseBasicParsing"
+    if errorlevel 1 (
+      echo [X] Could not download Git. Check your internet connection.
+      pause
+      exit /b 1
+    )
+    echo     Running Git installer silently...
+    "%TEMP%\wasco-git.exe" /VERYSILENT /NORESTART /NOCANCEL /SP- /SUPPRESSMSGBOXES /COMPONENTS="icons,ext\reg\shellhere,assoc,assoc_sh"
+    if errorlevel 1 (
+      echo [X] Git installer failed.
+      pause
+      exit /b 1
+    )
+    del /f /q "%TEMP%\wasco-git.exe" >nul 2>&1
   )
 ) else (
   echo [OK] Git is already installed.
